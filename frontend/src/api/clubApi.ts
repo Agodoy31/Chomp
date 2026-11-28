@@ -130,6 +130,23 @@ export async function leaveClub(clubId: string): Promise<void> {
 }
 
 /**
+ * Asks an admin to approve a new club. The club stays pending until then.
+ * Endpoint: POST /api/clubs
+ */
+export async function requestClub(payload: {
+  name: string;
+  description: string;
+  category?: ClubCategory;
+  meeting?: NonNullable<Club['meeting']>;
+}): Promise<void> {
+  await request('/api/clubs', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+/**
  * Updates club's details
  * Endpoint: PATCH /api/clubs/:clubId
  */

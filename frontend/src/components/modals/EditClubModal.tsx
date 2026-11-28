@@ -5,6 +5,7 @@ import {useAuth} from '../../hooks/useAuth';
 import { useNavigate } from 'react-router-dom';
 import {
   isUnauthorizedError,
+  requestClub,
   updateClub,
   type UpdateClubPayload,
 } from '../../api/clubApi';
@@ -75,26 +76,53 @@ export function EditClubModal({ show, club, onHide, onSuccess }: EditClubModalPr
   );
 }
 
+export function CreateClubModal({
+  show,
+  onHide,
+  onCreated,
+}: {
+  show: boolean;
+  onHide: () => void;
+  onCreated?: () => void;
+}) {
+  const [submitting, setSubmitting] = useState(false);
+
+  if (!show) return null;
+
+  return (
+    <EditClubForm
+      club={null}
+      submitting={submitting}
+      setSubmitting={setSubmitting}
+      onHide={onHide}
+      onCreated={onCreated}
+    />
+  );
+}
+
 type EditClubFormProps = {
-  club: Club;
+  club: Club | null;
   submitting: boolean;
   setSubmitting: (submitting: boolean) => void;
   onHide: () => void;
   onSuccess?: (updatedClub: Club) => void;
+  onCreated?: () => void;
 };
 
-function EditClubForm({ club, submitting, setSubmitting, onHide, onSuccess }: EditClubFormProps) {
+function EditClubForm({ club, submitting, setSubmitting, onHide, onSuccess, onCreated }: EditClubFormProps) {
 
   const { setUser } = useAuth();
   const navigate = useNavigate();
 
-  const [name, setName] = useState(club.name ?? '');
+  const creating = club === null;
 
-  const [category, setCategory] = useState<ClubCategory>(club.category);
-  const [description, setDescription] = useState(club.description ?? '');
-  const [meetingDay, setMeetingDay] = useState(club.meeting?.day ?? '');
-  const [meetingTime, setMeetingTime] = useState(club.meeting?.time ?? '');
-  const [meetingLocation, setMeetingLocation] = useState(club.meeting?.location ?? '');
+  const [name, setName] = useState(club?.name ?? '');
+
+  const [category, setCategory] = useState<ClubCategory>(club?.category ?? 'OTHER');
+  const [description, setDescription] = useState(club?.description ?? '');
+  const [meetingDay, setMeetingDay] = useState(club?.meeting?.day ?? '');
+  const [meetingTime, setMeetingTime] = useState(club?.meeting?.time ?? '');
+  const [meetingLocation, setMeetingLocation] = useState(club?.meeting?.location ?? '');
   const [error, setError] = useState<string | null>(null);
 
   const [nameInvalid, setNameInvalid] = useState(false);
@@ -176,14 +204,15 @@ function EditClubForm({ club, submitting, setSubmitting, onHide, onSuccess }: Ed
 
     const hasMeetingInputs = Boolean(trimmedDay || trimmedTime || trimmedLocation);
     let meetingPayload: UpdateClubPayload['meeting'];
+    let builtMeeting: NonNullable<Club['meeting']> | undefined;
 
     if (hasMeetingInputs) {
-      const builtMeeting: NonNullable<Club['meeting']> = {};
+      builtMeeting = {};
       if (trimmedDay) builtMeeting.day = formatMeetingDay(trimmedDay);
       if (trimmedTime) builtMeeting.time = formatMeetingTime(trimmedTime);
       if (trimmedLocation) builtMeeting.location = trimmedLocation;
       meetingPayload = builtMeeting;
-    } else if (clubHadMeeting(club)) {
+    } else if (club && clubHadMeeting(club)) {
       meetingPayload = {};
     }
 
@@ -199,6 +228,18 @@ function EditClubForm({ club, submitting, setSubmitting, onHide, onSuccess }: Ed
     setError(null);
 
     try {
+      if (!club) {
+        await requestClub({
+          name: trimmedName,
+          description: trimmedDescription,
+          category,
+          ...(builtMeeting ? { meeting: builtMeeting } : {}),
+        });
+        onCreated?.();
+        onHide();
+        return;
+      }
+
       const updatedClub = await updateClub(club._id, payload);
        onSuccess?.({
         ...club,
@@ -216,7 +257,7 @@ function EditClubForm({ club, submitting, setSubmitting, onHide, onSuccess }: Ed
         return;
       }
 
-      setError(err instanceof Error ? err.message : 'Failed to update club.');
+      setError(err instanceof Error ? err.message : creating ? 'Failed to request club.' : 'Failed to update club.');
     } finally {
       setSubmitting(false);
     }
@@ -229,10 +270,12 @@ function EditClubForm({ club, submitting, setSubmitting, onHide, onSuccess }: Ed
       backdrop="static"
       keyboard={!submitting}
       centered
-      aria-labelledby="edit-club-modal-title"
+      aria-labelledby={creating ? 'create-club-modal-title' : 'edit-club-modal-title'}
     >
-      <Modal.Header closeButton={!submitting} closeLabel="Close edit club modal">
-        <Modal.Title id="edit-club-modal-title">Edit Club</Modal.Title>
+      <Modal.Header closeButton={!submitting} closeLabel={creating ? 'Close create club modal' : 'Close edit club modal'}>
+        <Modal.Title id={creating ? 'create-club-modal-title' : 'edit-club-modal-title'}>
+          {creating ? 'Create Club' : 'Edit Club'}
+        </Modal.Title>
       </Modal.Header>
 
       <Form onSubmit={handleSubmit} aria-busy={submitting} noValidate>
@@ -355,7 +398,7 @@ function EditClubForm({ club, submitting, setSubmitting, onHide, onSuccess }: Ed
             style={{ backgroundColor: '#3046C3', borderColor: '#3046C3' }}
             disabled={submitting}
           >
-            {submitting ? 'Saving...' : 'Save'}
+            {submitting ? (creating ? 'Creating...' : 'Saving...') : creating ? 'Create' : 'Save'}
           </Button>
         </Modal.Footer>
       </Form>

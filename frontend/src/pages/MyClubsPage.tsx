@@ -4,6 +4,7 @@ import Alert from 'react-bootstrap/Alert';
 import Button from 'react-bootstrap/Button';
 import Modal from 'react-bootstrap/Modal';
 import ClubCard from '../components/ClubCard';
+import { CreateClubModal } from '../components/modals/EditClubModal';
 import type { Club } from '../types/club';
 import { useAuth } from '../hooks/useAuth';
 
@@ -29,6 +30,7 @@ export default function MyClubs() {
 
   const [clubToLeave, setClubToLeave] = useState<Club | null>(null);
   const [leaving, setLeaving] = useState(false);
+  const [showCreate, setShowCreate] = useState(false);
 
   const headingRef = useRef<HTMLHeadingElement>(null);
   const shouldFocusHeadingRef = useRef(false);
@@ -122,17 +124,29 @@ export default function MyClubs() {
 
   return (
     <div className="container py-5">
-      <h1
-        ref={headingRef}
-        tabIndex={-1}
-        className="fw-bold mb-4 p-4"
-        style={{ 
-            color: '#3046C3', 
+      <div className="d-flex align-items-center justify-content-between gap-3 mb-4 p-4">
+        <h1
+          ref={headingRef}
+          tabIndex={-1}
+          className="fw-bold mb-0"
+          style={{
+            color: '#3046C3',
             fontFamily: 'Inter',
-         }}
-      >
-        My Clubs
-      </h1>
+          }}
+        >
+          My Clubs
+        </h1>
+        <Button
+          type="button"
+          variant="outline-primary"
+          size="sm"
+          className="rounded-pill px-3"
+          style={{ color: '#3046C3', borderColor: '#3046C3' }}
+          onClick={() => setShowCreate(true)}
+        >
+          Create Club
+        </Button>
+      </div>
 
       {loadError && (
         <Alert variant="danger" className="mb-4">
@@ -180,6 +194,15 @@ export default function MyClubs() {
           ))}
         </div>
       )}
+
+      <CreateClubModal
+        show={showCreate}
+        onHide={() => setShowCreate(false)}
+        onCreated={() => {
+          setActionError('');
+          showSuccess('Club requested. An admin will review it before it appears here.');
+        }}
+      />
 
        {/* Confirm before leaving, since it removes the student from the club chat */}
       <Modal
