@@ -1,4 +1,4 @@
-import { useNavigate } from 'react-router-dom';
+import { Navigate,useNavigate } from 'react-router-dom';
 import Header from '../components/Header';
 import ClubCard from '../components/ClubCard';
 import type { Club } from '../types/club';
@@ -37,20 +37,22 @@ const featuredClubs: Club[] = [
 
 export default function LandingPage() {
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, loading } = useAuth();
+
+  if (loading) {
+    return null;
+  }
+
+  if (user) {
+    return <Navigate to={user.isAdmin ? '/club-review' : '/messaging'} replace />;
+  }
   const scrollToSection = (sectionId: string) => {
     const section = document.getElementById(sectionId);
     if (section) section.scrollIntoView({ behavior: 'smooth' });
   };
 
   const handleJoinClub = () => {
-    if (user) {
-      // TODO: when clubs are inserted update to club id 
-      navigate('/clubs');
-    } 
-    else {
-      navigate('/signup');
-    }
+      navigate('/signup');    
   };
 
   return (

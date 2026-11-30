@@ -63,9 +63,9 @@ export default function Login() {
         }
         return;
       }
-      //TODO: edit when home page is complete
+      
       setUser(data.user)
-      navigate('/clubs');
+      navigate(data.user.isAdmin ? '/club-review' : '/clubs');
     } catch {
       setError('Could not reach the server. Please try again.');
     } finally {
