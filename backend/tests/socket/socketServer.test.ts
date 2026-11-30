@@ -409,6 +409,7 @@ describe('Socket Server Handshake Authentication', () => {
 
     expect(registerRes.status).toBe(201);
     const rawCookieA = registerRes.headers['set-cookie'];
+    expect(rawCookieA).toBeDefined();
     const sessionCookieA = Array.isArray(rawCookieA) ? rawCookieA[0].split(';')[0] : rawCookieA.split(';')[0];
 
     const loginRes = await request(app)
@@ -420,7 +421,8 @@ describe('Socket Server Handshake Authentication', () => {
 
     expect(loginRes.status).toBe(200);
     const rawCookieB = loginRes.headers['set-cookie'];
-    const sessionCookieB = rawCookieB ? (Array.isArray(rawCookieB) ? rawCookieB[0].split(';')[0] : rawCookieB.split(';')[0]) : sessionCookieA;
+    expect(rawCookieB).toBeDefined();
+    const sessionCookieB = Array.isArray(rawCookieB) ? rawCookieB[0].split(';')[0] : rawCookieB.split(';')[0];
 
     const [tab1, tab2, otherDevice] = await Promise.all([
       connectAuthenticatedClient(sessionCookieA),
@@ -449,8 +451,20 @@ describe('Socket Server Handshake Authentication', () => {
       sOther?.join(conversationRoom),
     ]);
 
-    const tab1Disconnect = new Promise<void>((resolve) => tab1.on('disconnect', () => resolve()));
-    const tab2Disconnect = new Promise<void>((resolve) => tab2.on('disconnect', () => resolve()));
+    const tab1Disconnect = new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Timed out waiting for tab1 disconnect')), 4000);
+      tab1.on('disconnect', () => {
+        clearTimeout(timer);
+        resolve();
+      });
+    });
+    const tab2Disconnect = new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Timed out waiting for tab2 disconnect')), 4000);
+      tab2.on('disconnect', () => {
+        clearTimeout(timer);
+        resolve();
+      });
+    });
 
     await disconnectSessionSockets(userId, sessionAId);
 
