@@ -462,6 +462,11 @@ describe('Socket Server Handshake Authentication', () => {
       });
     });
 
+    const tab1Id = tab1.id!;
+    const tab2Id = tab2.id!;
+    expect(tab1Id).toBeDefined();
+    expect(tab2Id).toBeDefined();
+
     const logoutRes = await request(app)
       .post('/api/auth/logout')
       .set('Cookie', sessionCookieA);
@@ -480,12 +485,12 @@ describe('Socket Server Handshake Authentication', () => {
     const uRoom = ioInstance?.sockets.adapter.rooms.get(getUserRoom(userId));
 
     expect(convRoom?.has(otherDevice.id)).toBe(true);
-    expect(convRoom?.has(tab1.id) ?? false).toBe(false);
-    expect(convRoom?.has(tab2.id) ?? false).toBe(false);
+    expect(convRoom?.has(tab1Id)).toBe(false);
+    expect(convRoom?.has(tab2Id)).toBe(false);
 
     expect(uRoom?.has(otherDevice.id)).toBe(true);
-    expect(uRoom?.has(tab1.id) ?? false).toBe(false);
-    expect(uRoom?.has(tab2.id) ?? false).toBe(false);
+    expect(uRoom?.has(tab1Id)).toBe(false);
+    expect(uRoom?.has(tab2Id)).toBe(false);
 
     const reconnectClient: ClientSocket = Client(serverUrl, {
       autoConnect: false,
@@ -599,6 +604,11 @@ describe('Socket Server Handshake Authentication', () => {
       });
     });
 
+    const tab1Id = tab1.id!;
+    const tab2Id = tab2.id!;
+    expect(tab1Id).toBeDefined();
+    expect(tab2Id).toBeDefined();
+
     await disconnectSessionSockets(userId, sessionAId);
 
     await Promise.all([tab1Disconnect, tab2Disconnect]);
@@ -612,12 +622,12 @@ describe('Socket Server Handshake Authentication', () => {
     const uRoom = ioInstance?.sockets.adapter.rooms.get(getUserRoom(userId));
 
     expect(convRoom?.has(otherDevice.id)).toBe(true);
-    expect(convRoom?.has(tab1.id) ?? false).toBe(false);
-    expect(convRoom?.has(tab2.id) ?? false).toBe(false);
+    expect(convRoom?.has(tab1Id)).toBe(false);
+    expect(convRoom?.has(tab2Id)).toBe(false);
 
     expect(uRoom?.has(otherDevice.id)).toBe(true);
-    expect(uRoom?.has(tab1.id) ?? false).toBe(false);
-    expect(uRoom?.has(tab2.id) ?? false).toBe(false);
+    expect(uRoom?.has(tab1Id)).toBe(false);
+    expect(uRoom?.has(tab2Id)).toBe(false);
   });
 
   test('disconnectSessionSockets ignores empty or unmatched session IDs', async () => {
