@@ -1,6 +1,7 @@
 import { useNavigate } from 'react-router-dom';
 import { useState, useEffect, useRef } from 'react';
 import ClubCard from '../components/ClubCard';
+import { useAuth } from '../hooks/useAuth';
 import type { Club, ClubCategory } from '../types/club';
 import Alert from 'react-bootstrap/Alert';
 import Form from 'react-bootstrap/Form';
@@ -27,7 +28,9 @@ async function readJson(response: Response) {
 
 export default function ClubDiscovery() {
   const navigate = useNavigate();
+  const { user, loading: authLoading } = useAuth();
   const [clubs, setClubs] = useState<Club[]>([]);
+  const [joinedClubs, setJoinedClubs] = useState<{ userId: string; ids: Set<string> } | null>(null);
   const [loading, setLoading] = useState(true);
   const [hasAnyClubs, setHasAnyClubs] = useState(false);
   
@@ -90,6 +93,38 @@ export default function ClubDiscovery() {
   }, [categories]);
 
   useEffect(() => {
+    if (authLoading || !user) return;
+
+    const userId = user.id;
+    const controller = new AbortController();
+
+    async function fetchMyClubs() {
+      try {
+        const response = await fetch('/api/clubs/me', {
+          method: 'GET',
+          credentials: 'include',
+          signal: controller.signal,
+        });
+        if (!response.ok) return;
+
+        const data = await readJson(response);
+        const myClubs: Club[] = data?.clubs ?? [];
+        setJoinedClubs({ userId, ids: new Set(myClubs.map((club) => club._id)) });
+      } catch (err: unknown) {
+        if (!(err instanceof Error && err.name === 'AbortError')) {
+          setJoinedClubs({ userId, ids: new Set() });
+        }
+      }
+    }
+
+    fetchMyClubs();
+
+    return () => {
+      controller.abort();
+    };
+  }, [authLoading, user]);
+
+  useEffect(() => {
     return () => clearTimeout(successTimer.current);
   }, []);
 
@@ -97,6 +132,15 @@ export default function ClubDiscovery() {
     setSuccessMsg(message);
     clearTimeout(successTimer.current);
     successTimer.current = setTimeout(() => setSuccessMsg(''), 5000);
+  }
+
+  function markJoined(clubId: string) {
+    if (!user) return;
+    setJoinedClubs((prev) => {
+      const nextIds = new Set(prev?.userId === user.id ? prev.ids : undefined);
+      nextIds.add(clubId);
+      return { userId: user.id, ids: nextIds };
+    });
   }
 
   async function handleJoin(clubId: string) {
@@ -117,6 +161,7 @@ export default function ClubDiscovery() {
       }
 
       if (data?.code === 'ERR_ALREADY_MEMBER') {
+        markJoined(clubId);
         showSuccess("You're already a member of this club.");
         return;
       }
@@ -125,6 +170,7 @@ export default function ClubDiscovery() {
         throw new Error(data?.message || 'Failed to join club.');
       }
 
+      markJoined(clubId);
       showSuccess('You joined the club!');
     } catch (err) {
       setJoinError(err instanceof Error ? err.message : 'Failed to join club');
@@ -297,11 +343,18 @@ export default function ClubDiscovery() {
 
         {!loadError && visibleClubs.length > 0 && (
           <div className="row g-4">
-            {visibleClubs.map((club) => (
-              <div key={club._id} className="col-12 col-md-6 col-lg-4">
-                <ClubCard club={club} onJoin={handleJoin} />
-              </div>
-            ))}
+            {visibleClubs.map((club) => {
+              const isJoined = Boolean(user && joinedClubs?.userId === user.id && joinedClubs.ids.has(club._id));
+              return (
+                <div key={club._id} className="col-12 col-md-6 col-lg-4">
+                  <ClubCard
+                    club={club}
+                    onJoin={isJoined ? undefined : handleJoin}
+                    onOpen={isJoined ? (clubId) => navigate(`/clubs/${clubId}`) : undefined}
+                  />
+                </div>
+              );
+            })}
           </div>
         )}
       </div>

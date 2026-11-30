@@ -29,13 +29,13 @@ export default function ClubCard({ club, onJoin, onLeave, onOpen }: ClubCardProp
       }}
     >
       <div className="card-body d-flex flex-column p-4">
-       <div className="d-flex justify-content-between align-items-start mb-2">
+        <div className="d-flex justify-content-between align-items-start mb-2">
           <div className="d-flex gap-2 flex-wrap align-items-center">
             <span className="badge bg-primary-subtle text-primary px-3 py-2">
               {club.category}
             </span>
             {isOfficer && (
-            <span 
+              <span
                 className="badge fw-semibold px-3 py-2"
                 style={{ backgroundColor: '#FFEDD5', color: '#C2410C' }}
               >
@@ -68,7 +68,6 @@ export default function ClubCard({ club, onJoin, onLeave, onOpen }: ClubCardProp
             </Dropdown>
           )}
         </div>
-
 
         <h4 className="card-title fw-bold text-dark mt-2 mb-2">{club.name}</h4>
 
@@ -103,7 +102,7 @@ export default function ClubCard({ club, onJoin, onLeave, onOpen }: ClubCardProp
             </button>
           )}
 
-           {onOpen && (
+          {onOpen && (
             <button
               type="button"
               className="btn btn-primary rounded-pill w-100 fw-semibold py-2"
