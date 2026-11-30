@@ -1,12 +1,21 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, type CSSProperties } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import Alert from 'react-bootstrap/Alert';
 import Button from 'react-bootstrap/Button';
 import Modal from 'react-bootstrap/Modal';
 import ClubCard from '../components/ClubCard';
+import { CreateClubModal } from '../components/modals/EditClubModal';
 import type { Club } from '../types/club';
 import { useAuth } from '../hooks/useAuth';
 
+
+const createClubButtonStyle = {
+  '--bs-btn-color': '#3046C3',
+  '--bs-btn-border-color': '#3046C3',
+  '--bs-btn-hover-bg': '#3046C3',
+  '--bs-btn-hover-border-color': '#3046C3',
+  '--bs-btn-hover-color': '#fff',
+} as CSSProperties;
 
 async function readJson(response: Response) {
   try {
@@ -29,10 +38,10 @@ export default function MyClubs() {
 
   const [clubToLeave, setClubToLeave] = useState<Club | null>(null);
   const [leaving, setLeaving] = useState(false);
+  const [showCreate, setShowCreate] = useState(false);
 
   const headingRef = useRef<HTMLHeadingElement>(null);
   const shouldFocusHeadingRef = useRef(false);
-  const successTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
 
   useEffect(() => {
@@ -69,24 +78,12 @@ export default function MyClubs() {
     
   }, [loading, user, navigate, setUser]);
 
-  useEffect(() => {
-    return () => clearTimeout(successTimer.current);
-  }, []);
-
-  function showSuccess(message: string) {
-    setSuccessMsg(message);
-    clearTimeout(successTimer.current);
-    successTimer.current = setTimeout(() => setSuccessMsg(''), 5000);
-  }
-
-
   async function confirmLeave() {
     if (!clubToLeave) return;
 
     setLeaving(true);
     setActionError('');
     setSuccessMsg('');
-    clearTimeout(successTimer.current);
 
     try {
       const response = await fetch(`/api/clubs/${clubToLeave._id}/leave`, {
@@ -105,7 +102,7 @@ export default function MyClubs() {
       }
       
       const leftId = clubToLeave._id;
-      showSuccess(`You left ${clubToLeave.name}.`);
+      setSuccessMsg(`You left ${clubToLeave.name}.`);
       setClubs((current) => current.filter((club) => club._id !== leftId));
       shouldFocusHeadingRef.current = true;
     } 
@@ -122,17 +119,35 @@ export default function MyClubs() {
 
   return (
     <div className="container py-5">
-      <h1
-        ref={headingRef}
-        tabIndex={-1}
-        className="fw-bold mb-4 p-4"
-        style={{ 
-            color: '#3046C3', 
+      <div className="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4 p-4">
+        <h1
+          ref={headingRef}
+          tabIndex={-1}
+          className="fw-bold mb-0"
+          style={{
+            color: '#3046C3',
             fontFamily: 'Inter',
-         }}
-      >
-        My Clubs
-      </h1>
+          }}
+        >
+          My Clubs
+        </h1>
+        <Button
+          type="button"
+          variant="outline-primary"
+          size="sm"
+          className="rounded-pill px-3 text-nowrap"
+          style={createClubButtonStyle}
+          aria-haspopup="dialog"
+          aria-expanded={showCreate}
+          onClick={() => setShowCreate(true)}
+        >
+          Create Club
+        </Button>
+      </div>
+
+      <p className="visually-hidden" role="status" aria-live="polite">
+        {successMsg}
+      </p>
 
       {loadError && (
         <Alert variant="danger" className="mb-4">
@@ -147,7 +162,15 @@ export default function MyClubs() {
       )}
 
       {successMsg && (
-        <Alert variant="success" className="mb-4">
+        // transition={false} lets role="none" override Bootstrap's alert role, so only the status region announces this.
+        <Alert
+          variant="success"
+          className="mb-4"
+          dismissible
+          transition={false}
+          role="none"
+          onClose={() => setSuccessMsg('')}
+        >
           {successMsg}
         </Alert>
       )}
@@ -180,6 +203,15 @@ export default function MyClubs() {
           ))}
         </div>
       )}
+
+      <CreateClubModal
+        show={showCreate}
+        onHide={() => setShowCreate(false)}
+        onCreated={() => {
+          setActionError('');
+          setSuccessMsg('Club requested. An admin will review it before it appears here.');
+        }}
+      />
 
        {/* Confirm before leaving, since it removes the student from the club chat */}
       <Modal
