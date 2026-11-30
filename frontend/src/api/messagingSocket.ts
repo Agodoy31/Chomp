@@ -80,24 +80,63 @@ const socket: MessagingSocket = io({
   withCredentials: true,
   autoConnect: false,
 });
+const syncedRooms = new Set<string>();
+const pinnedRooms = new Map<string, number>();
 const desiredRooms = new Set<string>();
 const joinedRooms = new Set<string>();
 const inFlightJoins = new Set<string>();
 const failedRooms = new Set<string>();
+const roomsToRejoin = new Set<string>();
 const roomJoinedListeners = new Set<
   (conversationId: string, isReconnect: boolean) => void
 >();
 const roomAccessDeniedListeners = new Set<(conversationId: string) => void>();
 let priorityRoom: string | null = null;
 let connectionEpoch = 0;
+let connectionRefCount = 0;
 let hasConnectedOnce = false;
-let isReconnectEpoch = false;
 
 function resetConnectionRoomState() {
   connectionEpoch += 1;
   joinedRooms.clear();
   inFlightJoins.clear();
   failedRooms.clear();
+  roomsToRejoin.clear();
+}
+
+function forceDisconnectMessagingSocket(): void {
+  connectionRefCount = 0;
+  syncedRooms.clear();
+  pinnedRooms.clear();
+  desiredRooms.clear();
+  priorityRoom = null;
+  hasConnectedOnce = false;
+  resetConnectionRoomState();
+  socket.disconnect();
+}
+
+function recomputeDesiredRooms() {
+  const nextDesired = new Set<string>(syncedRooms);
+  for (const id of pinnedRooms.keys()) {
+    nextDesired.add(id);
+  }
+
+  for (const id of [...desiredRooms]) {
+    if (!nextDesired.has(id)) {
+      desiredRooms.delete(id);
+      failedRooms.delete(id);
+      roomsToRejoin.delete(id);
+      if (joinedRooms.delete(id) && socket.connected) {
+        socket.emit('chat:leave_room', { conversationId: id });
+      }
+    }
+  }
+
+  for (const id of nextDesired) {
+    desiredRooms.add(id);
+  }
+
+  pumpJoinQueue();
 }
 
 function nextRoomToJoin(): string | null {
@@ -137,7 +176,6 @@ function pumpJoinQueue() {
 
     inFlightJoins.add(conversationId);
     const epoch = connectionEpoch;
-    const isReconnect = isReconnectEpoch;
 
     socket
       .timeout(JOIN_TIMEOUT_MS)
@@ -152,6 +190,7 @@ function pumpJoinQueue() {
         if (!err && ack) {
           if (ack.ok) {
             if (desiredRooms.has(conversationId)) {
+              const isReconnect = roomsToRejoin.delete(conversationId);
               joinedRooms.add(conversationId);
               failedRooms.delete(conversationId);
               for (const listener of roomJoinedListeners) {
@@ -161,11 +200,12 @@ function pumpJoinQueue() {
               socket.emit('chat:leave_room', { conversationId });
             }
           } else if (ack.code === 'ERR_AUTHENTICATION_REQUIRED') {
-            disconnectMessagingSocket();
+            forceDisconnectMessagingSocket();
             window.dispatchEvent(new Event('auth:unauthorized'));
             return;
           } else if (ack.code === 'ERR_CONVERSATION_NOT_FOUND') {
             failedRooms.add(conversationId);
+            roomsToRejoin.delete(conversationId);
             for (const listener of roomAccessDeniedListeners) {
               listener(conversationId);
             }
@@ -182,9 +222,14 @@ function pumpJoinQueue() {
 }
 
 socket.on('connect', () => {
-  isReconnectEpoch = hasConnectedOnce;
+  const isReconnect = hasConnectedOnce;
   hasConnectedOnce = true;
   resetConnectionRoomState();
+  if (isReconnect) {
+    for (const id of desiredRooms) {
+      roomsToRejoin.add(id);
+    }
+  }
   pumpJoinQueue();
 });
 
@@ -194,16 +239,13 @@ socket.on('disconnect', () => {
 
 socket.on('connect_error', (err) => {
   if (err.message === 'ERR_AUTHENTICATION_REQUIRED') {
-    disconnectMessagingSocket();
+    forceDisconnectMessagingSocket();
     window.dispatchEvent(new Event('auth:unauthorized'));
   }
 });
 
-export function getMessagingSocket(): MessagingSocket {
-  return socket;
-}
-
 export function connectMessagingSocket(): MessagingSocket {
+  connectionRefCount += 1;
   if (!socket.connected) {
     socket.connect();
   } else {
@@ -213,12 +255,10 @@ export function connectMessagingSocket(): MessagingSocket {
 }
 
 export function disconnectMessagingSocket(): void {
-  desiredRooms.clear();
-  priorityRoom = null;
-  hasConnectedOnce = false;
-  isReconnectEpoch = false;
-  resetConnectionRoomState();
-  socket.disconnect();
+  connectionRefCount = Math.max(0, connectionRefCount - 1);
+  if (connectionRefCount === 0) {
+    forceDisconnectMessagingSocket();
+  }
 }
 
 /**
@@ -226,9 +266,9 @@ export function disconnectMessagingSocket(): void {
  */
 export function retryConversationRoom(conversationId: string): void {
   failedRooms.delete(conversationId);
-  desiredRooms.add(conversationId);
+  syncedRooms.add(conversationId);
   priorityRoom = conversationId;
-  pumpJoinQueue();
+  recomputeDesiredRooms();
 }
 
 /**
@@ -239,30 +279,16 @@ export function syncConversationRooms(
   conversationIds: string[],
   activeConversationId: string | null
 ): void {
-  const nextDesired = new Set(conversationIds);
+  failedRooms.clear();
+  syncedRooms.clear();
+  for (const id of conversationIds) {
+    syncedRooms.add(id);
+  }
   if (activeConversationId) {
-    nextDesired.add(activeConversationId);
-    if (activeConversationId !== priorityRoom) {
-      failedRooms.delete(activeConversationId);
-    }
+    syncedRooms.add(activeConversationId);
   }
   priorityRoom = activeConversationId;
-
-  for (const id of [...desiredRooms]) {
-    if (!nextDesired.has(id)) {
-      desiredRooms.delete(id);
-      failedRooms.delete(id);
-      if (joinedRooms.delete(id) && socket.connected) {
-        socket.emit('chat:leave_room', { conversationId: id });
-      }
-    }
-  }
-
-  for (const id of nextDesired) {
-    desiredRooms.add(id);
-  }
-
-  pumpJoinQueue();
+  recomputeDesiredRooms();
 }
 
 export interface MessagingEventHandlers {
@@ -346,6 +372,14 @@ export function subscribeConversationMessages(
     onRoomRejoined?: () => void;
   }
 ): () => void {
+  connectMessagingSocket();
+  pinnedRooms.set(conversationId, (pinnedRooms.get(conversationId) ?? 0) + 1);
+  failedRooms.delete(conversationId);
+  if (!priorityRoom) {
+    priorityRoom = conversationId;
+  }
+  recomputeDesiredRooms();
+
   const handleMessage = (msg: IMessage) => {
     if (msg.conversationId === conversationId) {
       handlers.onMessage(msg);
@@ -370,6 +404,17 @@ export function subscribeConversationMessages(
   return () => {
     roomJoinedListeners.delete(handleRoomJoined);
     unsubscribeEvents();
+    const remaining = (pinnedRooms.get(conversationId) ?? 1) - 1;
+    if (remaining <= 0) {
+      pinnedRooms.delete(conversationId);
+    } else {
+      pinnedRooms.set(conversationId, remaining);
+    }
+    if (priorityRoom === conversationId && !syncedRooms.has(conversationId)) {
+      priorityRoom = null;
+    }
+    recomputeDesiredRooms();
+    disconnectMessagingSocket();
   };
 }
 

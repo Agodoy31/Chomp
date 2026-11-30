@@ -115,6 +115,7 @@ export default function MessagingPage() {
 
   useEffect(() => {
     if (loading || !userId) return;
+    let ignore = false;
 
     connectMessagingSocket();
     const unsubscribe = subscribeMessagingEvents({
@@ -156,6 +157,7 @@ export default function MessagingPage() {
           detailsInFlightCountRef.current += 1;
           fetchConversationDetails(currentActiveId)
             .then((details) => {
+              if (ignore) return;
               if (activeConversationIdRef.current === currentActiveId) {
                 const pending = detailsEventsDuringFetchRef.current.filter(
                   (e) => e.seq > startSeq
@@ -169,6 +171,7 @@ export default function MessagingPage() {
               }
             })
             .catch((err) => {
+              if (ignore) return;
               if (isAccessLostError(err)) {
                 clearRemovedConversation(currentActiveId);
                 return;
@@ -186,7 +189,9 @@ export default function MessagingPage() {
     });
 
     return () => {
+      ignore = true;
       unsubscribe();
+      syncConversationRooms([], null);
       disconnectMessagingSocket();
     };
   }, [
@@ -197,13 +202,18 @@ export default function MessagingPage() {
     clearRemovedConversation,
   ]);
 
+  const conversationRoomIdsKey = conversations
+    .map((c) => c._id)
+    .sort()
+    .join(',');
+
   useEffect(() => {
     if (loading || !userId) return;
-    syncConversationRooms(
-      conversations.map((c) => c._id),
-      activeConversationId
-    );
-  }, [loading, userId, conversations, activeConversationId]);
+    const ids = conversationRoomIdsKey
+      ? conversationRoomIdsKey.split(',')
+      : [];
+    syncConversationRooms(ids, activeConversationId);
+  }, [loading, userId, conversationRoomIdsKey, activeConversationId]);
 
   const handleSelectConversation = (conv: ConversationFeedItem) => {
     setDetailsError(null);
