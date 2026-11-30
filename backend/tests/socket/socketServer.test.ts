@@ -397,6 +397,139 @@ describe('Socket Server Handshake Authentication', () => {
     expect(ioInstance?.sockets.adapter.rooms.get(conversationRoom)?.size ?? 0).toBe(0);
   });
 
+  test('POST /api/auth/logout disconnects all tabs on that session, blocks reconnect, and keeps other sessions active', async () => {
+    const registerRes = await request(app)
+      .post('/api/auth/register')
+      .send({
+        email: 'marston_basement@ufl.edu',
+        password: 'Password123!',
+        firstName: 'Marston',
+        lastName: 'Coder',
+      });
+
+    expect(registerRes.status).toBe(201);
+    const rawCookieA = registerRes.headers['set-cookie'];
+    expect(rawCookieA).toBeDefined();
+    const sessionCookieA = Array.isArray(rawCookieA) ? rawCookieA[0].split(';')[0] : rawCookieA.split(';')[0];
+
+    const loginRes = await request(app)
+      .post('/api/auth/login')
+      .send({
+        email: 'marston_basement@ufl.edu',
+        password: 'Password123!',
+      });
+
+    expect(loginRes.status).toBe(200);
+    const rawCookieB = loginRes.headers['set-cookie'];
+    expect(rawCookieB).toBeDefined();
+    const sessionCookieB = Array.isArray(rawCookieB) ? rawCookieB[0].split(';')[0] : rawCookieB.split(';')[0];
+
+    const [tab1, tab2, otherDevice] = await Promise.all([
+      connectAuthenticatedClient(sessionCookieA),
+      connectAuthenticatedClient(sessionCookieA),
+      connectAuthenticatedClient(sessionCookieB),
+    ]);
+
+    const userId = registerRes.body.user.id;
+    const conversationRoom = getConversationRoom('507f1f77bcf86cd799439077');
+
+    const sTab1 = connectedServerSockets.find((s) => s.id === tab1.id);
+    const sTab2 = connectedServerSockets.find((s) => s.id === tab2.id);
+    const sOther = connectedServerSockets.find((s) => s.id === otherDevice.id);
+
+    expect(sTab1?.data.sessionId).toBeDefined();
+    expect(sTab2?.data.sessionId).toBeDefined();
+    expect(sOther?.data.sessionId).toBeDefined();
+
+    await Promise.all([
+      sTab1?.join(conversationRoom),
+      sTab2?.join(conversationRoom),
+      sOther?.join(conversationRoom),
+    ]);
+
+    const tab1Disconnect = new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Timed out waiting for tab1 disconnect')), 4000);
+      tab1.on('disconnect', () => {
+        clearTimeout(timer);
+        resolve();
+      });
+    });
+    const tab2Disconnect = new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Timed out waiting for tab2 disconnect')), 4000);
+      tab2.on('disconnect', () => {
+        clearTimeout(timer);
+        resolve();
+      });
+    });
+
+    const logoutRes = await request(app)
+      .post('/api/auth/logout')
+      .set('Cookie', sessionCookieA);
+
+    expect(logoutRes.status).toBe(200);
+    expect(logoutRes.body.message).toBe('SUCCESS_LOGOUT');
+
+    await Promise.all([tab1Disconnect, tab2Disconnect]);
+
+    expect(tab1.connected).toBe(false);
+    expect(tab2.connected).toBe(false);
+    expect(otherDevice.connected).toBe(true);
+
+    const ioInstance = getIO();
+    const convRoom = ioInstance?.sockets.adapter.rooms.get(conversationRoom);
+    const uRoom = ioInstance?.sockets.adapter.rooms.get(getUserRoom(userId));
+
+    expect(convRoom?.has(otherDevice.id)).toBe(true);
+    expect(convRoom?.has(tab1.id) ?? false).toBe(false);
+    expect(convRoom?.has(tab2.id) ?? false).toBe(false);
+
+    expect(uRoom?.has(otherDevice.id)).toBe(true);
+    expect(uRoom?.has(tab1.id) ?? false).toBe(false);
+    expect(uRoom?.has(tab2.id) ?? false).toBe(false);
+
+    const reconnectClient: ClientSocket = Client(serverUrl, {
+      autoConnect: false,
+      transports: ['websocket'],
+      extraHeaders: {
+        cookie: sessionCookieA,
+      },
+    });
+    activeClients.push(reconnectClient);
+
+    const reconnectPromise = new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Timed out waiting for reconnect error')), 4000);
+      reconnectClient.on('connect', () => {
+        clearTimeout(timer);
+        reject(new Error('Expected connect_error but successfully connected'));
+      });
+      reconnectClient.on('connect_error', (err) => {
+        clearTimeout(timer);
+        try {
+          expect(err.message).toBe('ERR_AUTHENTICATION_REQUIRED');
+          resolve();
+        } catch (e) {
+          reject(e);
+        }
+      });
+    });
+
+    reconnectClient.connect();
+    await reconnectPromise;
+
+    const otherDeviceEventPromise = new Promise<string>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Timed out waiting for otherDevice message')), 4000);
+      otherDevice.on('message:created', (payload: { text: string }) => {
+        clearTimeout(timer);
+        resolve(payload.text);
+      });
+    });
+
+    ioInstance?.to(conversationRoom).emit('message:created', { text: 'Hello Marston' });
+    const messageText = await otherDeviceEventPromise;
+    expect(messageText).toBe('Hello Marston');
+    expect(otherDevice.connected).toBe(true);
+  });
+
   test('disconnectSessionSockets disconnects all tabs for one session and leaves another session connected', async () => {
     const registerRes = await request(app)
       .post('/api/auth/register')
