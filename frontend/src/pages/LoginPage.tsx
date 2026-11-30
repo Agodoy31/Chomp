@@ -65,7 +65,7 @@ export default function Login() {
       }
       
       setUser(data.user)
-      navigate('/clubs');
+      navigate(data.user.isAdmin ? '/club-review' : '/clubs');
     } catch {
       setError('Could not reach the server. Please try again.');
     } finally {
