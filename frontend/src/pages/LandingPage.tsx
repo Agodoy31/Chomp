@@ -43,10 +43,9 @@ export default function LandingPage() {
     if (section) section.scrollIntoView({ behavior: 'smooth' });
   };
 
-  const handleJoinClub = () => {
-    if (user) {
-      // TODO: when clubs are inserted update to club id 
-      navigate('/clubs');
+  const handleJoinClub = (clubId: string) => {
+    if (user) { 
+      navigate(clubId ? `/clubs/${clubId}` : '/clubs');
     } 
     else {
       navigate('/signup');
@@ -155,7 +154,7 @@ export default function LandingPage() {
                 <div key={club._id} className="col-12 col-md-6 col-lg-4">
                   <ClubCard
                     club={club}
-                    onJoin={() => handleJoinClub()}
+                    onJoin={() => handleJoinClub(club._id)}
                   />{' '}
                 </div>
               ))}

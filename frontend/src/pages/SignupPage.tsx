@@ -80,7 +80,6 @@ export default function Signup() {
         return;
       }
 
-       //TODO: edit when homepage is complete
        setUser(data.user)
        navigate('/clubs')
 

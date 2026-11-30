@@ -63,7 +63,7 @@ export default function Login() {
         }
         return;
       }
-      //TODO: edit when home page is complete
+      
       setUser(data.user)
       navigate('/clubs');
     } catch {
