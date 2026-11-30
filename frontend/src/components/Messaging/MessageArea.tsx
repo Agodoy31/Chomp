@@ -83,10 +83,11 @@ export default function MessageArea({
   const [isAnnouncementModalOpen, setIsAnnouncementModalOpen] =
     useState<boolean>(false);
   const [reloadKey, setReloadKey] = useState<number>(0);
+  const [forceScrollCount, setForceScrollCount] = useState<number>(0);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
   const pendingClientIdRef = useRef<string | null>(null);
   const isNearBottomRef = useRef<boolean>(true);
-  const shouldForceScrollRef = useRef<boolean>(true);
+  const lastHandledForceScrollRef = useRef<number>(0);
 
   const conversationId = conversation?._id;
 
@@ -102,8 +103,8 @@ export default function MessageArea({
       try {
         const data = await fetchMessages(currentId);
         if (!ignore) {
-          shouldForceScrollRef.current = true;
           setMessages((prev) => mergeMessages(prev, data));
+          setForceScrollCount((count) => count + 1);
         }
       } catch (err) {
         if (ignore) return;
@@ -135,6 +136,7 @@ export default function MessageArea({
         fetchMessages(currentId)
           .then((data) => {
             if (!ignore) {
+              setLoadError(null);
               setMessages((prev) => mergeReconnectedMessages(prev, data));
             }
           })
@@ -161,12 +163,14 @@ export default function MessageArea({
   useEffect(() => {
     const container = messagesContainerRef.current;
     if (!container || isLoading || loadError) return;
-    if (shouldForceScrollRef.current || isNearBottomRef.current) {
+    const shouldForceScroll =
+      forceScrollCount !== lastHandledForceScrollRef.current;
+    if (shouldForceScroll || isNearBottomRef.current) {
       container.scrollTop = container.scrollHeight;
-      shouldForceScrollRef.current = false;
+      lastHandledForceScrollRef.current = forceScrollCount;
       isNearBottomRef.current = true;
     }
-  }, [messages.length, isLoading, loadError]);
+  }, [messages.length, isLoading, loadError, forceScrollCount]);
 
   if (!conversation) {
     return (
@@ -288,8 +292,8 @@ export default function MessageArea({
         pendingClientIdRef.current
       );
       pendingClientIdRef.current = null;
-      shouldForceScrollRef.current = true;
       setMessages((prev) => mergeMessages(prev, [newMsg]));
+      setForceScrollCount((count) => count + 1);
       setInputText('');
       onMessageSent(conversation, newMsg);
     } catch (err) {
@@ -557,8 +561,8 @@ export default function MessageArea({
           conversationId={conversation._id}
           clubName={conversation.clubName || conversation.displayName}
           onSuccess={(newMsg) => {
-            shouldForceScrollRef.current = true;
             setMessages((prev) => mergeMessages(prev, [newMsg]));
+            setForceScrollCount((count) => count + 1);
             onMessageSent(conversation, newMsg);
           }}
         />

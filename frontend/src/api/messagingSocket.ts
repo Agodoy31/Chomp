@@ -180,12 +180,11 @@ function pumpJoinQueue() {
     socket
       .timeout(JOIN_TIMEOUT_MS)
       .emit('chat:join_room', { conversationId }, (err, ack) => {
-        inFlightJoins.delete(conversationId);
-
         if (epoch !== connectionEpoch) {
-          pumpJoinQueue();
           return;
         }
+
+        inFlightJoins.delete(conversationId);
 
         if (!err && ack) {
           if (ack.ok) {
