@@ -111,14 +111,24 @@ export async function sendMessage(
     );
   }
 
-  if (!participant) {
+  let isPlatformAdmin = false;
+  if (
+    conversation.type === ConversationType.CHANNEL &&
+    (!participant ||
+      participant.permission === ParticipantPermission.READ ||
+      (isAnnouncement && participant.permission !== ParticipantPermission.MODERATE))
+  ) {
+    isPlatformAdmin = Boolean(await User.exists({ _id: senderId, isAdmin: true }));
+  }
+
+  if (!participant && !isPlatformAdmin) {
     throw new MessagingError(
       MessagingErrorCode.NOT_PARTICIPANT,
       'Sender is not a participant in this conversation'
     );
   }
 
-  if (participant.permission === ParticipantPermission.READ) {
+  if (!isPlatformAdmin && participant?.permission === ParticipantPermission.READ) {
     throw new MessagingError(
       MessagingErrorCode.PERMISSION_DENIED,
       'Sender has read-only permission in this conversation'
@@ -132,7 +142,7 @@ export async function sendMessage(
         'Announcements are only allowed in club channels'
       );
     }
-    if (participant.permission !== ParticipantPermission.MODERATE) {
+    if (!isPlatformAdmin && participant?.permission !== ParticipantPermission.MODERATE) {
       throw new MessagingError(
         MessagingErrorCode.OFFICER_PERMISSION_REQUIRED,
         'Only moderators can post announcements'
@@ -200,21 +210,29 @@ export async function getMessages(
     );
   }
 
-  const [conversationExists, isParticipant] = await Promise.all([
-    Conversation.exists({ _id: conversationId, deleted: false }),
+  const [conversation, isParticipant] = await Promise.all([
+    Conversation.findOne({ _id: conversationId, deleted: false })
+      .select('type')
+      .lean()
+      .exec(),
     isUserParticipant(conversationId, requestingUserId),
   ]);
-  if (!conversationExists) {
+  if (!conversation) {
     throw new MessagingError(
       MessagingErrorCode.CONVERSATION_NOT_FOUND,
       'Conversation not found'
     );
   }
   if (!isParticipant) {
-    throw new MessagingError(
-      MessagingErrorCode.NOT_PARTICIPANT,
-      'User is not a participant in this conversation'
-    );
+    const isPlatformAdmin =
+      conversation.type === ConversationType.CHANNEL &&
+      Boolean(await User.exists({ _id: requestingUserId, isAdmin: true }));
+    if (!isPlatformAdmin) {
+      throw new MessagingError(
+        MessagingErrorCode.NOT_PARTICIPANT,
+        'User is not a participant in this conversation'
+      );
+    }
   }
 
   const query = Message.find({ conversationId }).sort({
