@@ -265,14 +265,16 @@ export default function MessageArea({
     : undefined;
 
   const areDetailsLoaded = participants.length > 0;
+  const isAdminChannel = Boolean(user?.isAdmin && conversation.type === 'CHANNEL');
   const canSend =
     areDetailsLoaded &&
-    currentUserParticipant !== undefined &&
-    currentUserParticipant.permission !== 'READ';
+    (isAdminChannel ||
+      (currentUserParticipant !== undefined &&
+        currentUserParticipant.permission !== 'READ'));
   const hasNoSendPermission = areDetailsLoaded && !canSend;
   const canPostAnnouncement =
     conversation.type === 'CHANNEL' &&
-    currentUserParticipant?.permission === 'MODERATE';
+    (Boolean(user?.isAdmin) || currentUserParticipant?.permission === 'MODERATE');
 
   const headerInitial = conversation.displayName.charAt(0).toUpperCase();
 
