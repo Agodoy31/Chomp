@@ -714,18 +714,25 @@ export async function getConversationDetails(
     throw new Error('Valid requestingUserId is required');
   }
 
-  const isParticipant = await isUserParticipant(conversationId, requestingUserId);
-  if (!isParticipant) {
-    return null;
-  }
-
-  const conversation = await Conversation.findOne({ _id: conversationId, deleted: false })
-    .select('type title clubId')
-    .lean<IConversation>()
-    .exec();
+  const [isParticipant, conversation] = await Promise.all([
+    isUserParticipant(conversationId, requestingUserId),
+    Conversation.findOne({ _id: conversationId, deleted: false })
+      .select('type title clubId')
+      .lean<IConversation>()
+      .exec(),
+  ]);
 
   if (!conversation) {
     return null;
+  }
+
+  if (!isParticipant) {
+    const isPlatformAdmin =
+      conversation.type === ConversationType.CHANNEL &&
+      Boolean(await User.exists({ _id: requestingUserId, isAdmin: true }));
+    if (!isPlatformAdmin) {
+      return null;
+    }
   }
 
   const conversationObjectId = new Types.ObjectId(conversationId);

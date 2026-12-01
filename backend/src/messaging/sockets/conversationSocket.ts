@@ -1,7 +1,8 @@
 import mongoose from 'mongoose';
 import type { Socket } from 'socket.io';
-import { Conversation } from '../models/Conversation';
+import { Conversation, ConversationType } from '../models/Conversation';
 import { ConversationParticipant } from '../models/ConversationParticipant';
+import { User } from '../../user/models/User';
 import { getConversationRoom } from '../../socket/rooms';
 
 function isValidPayload(payload: unknown): payload is { conversationId: string } {
@@ -40,19 +41,31 @@ export function registerConversationSocketHandlers(socket: Socket): void {
       return;
     }
 
-    let conversationExists: unknown;
+    let conversation: { type: ConversationType } | null;
     let participantExists: unknown;
+    let isPlatformAdmin = false;
     try {
-      [conversationExists, participantExists] = await Promise.all([
-        Conversation.exists({
+      [conversation, participantExists] = await Promise.all([
+        Conversation.findOne({
           _id: payload.conversationId,
           deleted: false,
-        }),
+        })
+          .select('type')
+          .lean()
+          .exec(),
         ConversationParticipant.exists({
           conversationId: payload.conversationId,
           userId,
         }),
       ]);
+
+      if (
+        conversation &&
+        !participantExists &&
+        conversation.type === ConversationType.CHANNEL
+      ) {
+        isPlatformAdmin = Boolean(await User.exists({ _id: userId, isAdmin: true }));
+      }
     } catch {
       ack({
         ok: false,
@@ -62,7 +75,7 @@ export function registerConversationSocketHandlers(socket: Socket): void {
       return;
     }
 
-    if (!conversationExists || !participantExists) {
+    if (!conversation || (!participantExists && !isPlatformAdmin)) {
       ack({
         ok: false,
         code: 'ERR_CONVERSATION_NOT_FOUND',
