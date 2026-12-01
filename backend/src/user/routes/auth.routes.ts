@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { User } from '../models/User';
 import { comparePasswords, hashPassword } from '../utils/passwordHashing';
 import { requireAuth } from '../utils/requireAuth';
+import { disconnectSessionSockets } from '../../socket/socketServer';
 
 const router = Router();
 
@@ -188,12 +189,19 @@ router.get('/me', requireAuth, async (req: Request, res: Response) => {
 });
 
 router.post('/logout', requireAuth, async (req: Request, res: Response) => {
+  const userId = req.session.userId;
+  const sessionId = req.sessionID;
+
   await new Promise<void>((resolve, reject) => {
     req.session.destroy((err: unknown) => {
       if (err) return reject(err);
       resolve();
     });
   });
+
+  if (userId && sessionId) {
+    await disconnectSessionSockets(userId, sessionId);
+  }
 
   res.clearCookie('chomp.sid', { path: '/' });
   return res.status(200).json({

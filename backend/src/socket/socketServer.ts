@@ -54,10 +54,12 @@ export const initSocketServer = (
 
   server.use((socket, next) => {
     const userId = socket.request.session?.userId;
-    if (!userId || !mongoose.isObjectIdOrHexString(userId)) {
+    const sessionId = socket.request.sessionID;
+    if (!userId || !mongoose.isObjectIdOrHexString(userId) || !sessionId) {
       return next(new Error('ERR_AUTHENTICATION_REQUIRED'));
     }
     socket.data.userId = userId;
+    socket.data.sessionId = sessionId;
     next();
   });
 
@@ -71,4 +73,19 @@ export const initSocketServer = (
 
   io = server;
   return io;
+};
+
+export const disconnectSessionSockets = async (
+  userId: string,
+  sessionId: string
+): Promise<void> => {
+  if (!io || !userId || !sessionId) {
+    return;
+  }
+  const sockets = await io.in(getUserRoom(userId)).fetchSockets();
+  for (const socket of sockets) {
+    if (socket.data.sessionId === sessionId) {
+      socket.disconnect(true);
+    }
+  }
 };
