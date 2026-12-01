@@ -13,6 +13,7 @@ interface ConversationDetailsModalProps {
   onHide: () => void;
   conversation: ConversationDetails | null;
   onTitleUpdated?: (conversationId: string, newTitle: string) => void;
+  onSelectUser?: (userId: string) => void;
 }
 
 export default function ConversationDetailsModal({
@@ -20,6 +21,7 @@ export default function ConversationDetailsModal({
   onHide,
   conversation,
   onTitleUpdated,
+  onSelectUser,
 }: ConversationDetailsModalProps) {
   const { user } = useAuth();
   const [isEditing, setIsEditing] = useState(false);
@@ -224,12 +226,14 @@ export default function ConversationDetailsModal({
                   >
                     {initial}
                   </div>
-                  <span
-                    className="text-dark fw-medium"
+                  <button
+                    type="button"
+                    onClick={() => onSelectUser?.(participant.userId._id)}
+                    className="btn btn-link text-decoration-none p-0 border-0 shadow-none text-dark fw-medium"
                     style={{ fontSize: '15px' }}
                   >
                     {displayName}
-                  </span>
+                  </button>
                 </div>
               );
             })
