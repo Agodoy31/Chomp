@@ -29,6 +29,7 @@ async function readJson(response: Response) {
 export default function ClubDiscovery() {
   const navigate = useNavigate();
   const { user, loading: authLoading } = useAuth();
+  const userId = user?.id;
   const [clubs, setClubs] = useState<Club[]>([]);
   const [joinedClubs, setJoinedClubs] = useState<{ userId: string; ids: Set<string> } | null>(null);
   const [loading, setLoading] = useState(true);
@@ -93,36 +94,48 @@ export default function ClubDiscovery() {
   }, [categories]);
 
   useEffect(() => {
-    if (authLoading || !user) return;
+    if (authLoading || !userId) return;
 
-    const userId = user.id;
     const controller = new AbortController();
 
-    async function fetchMyClubs() {
+    async function fetchMyClubs(userId: string) {
+      let fetchedIds: string[] = [];
       try {
         const response = await fetch('/api/clubs/me', {
           method: 'GET',
           credentials: 'include',
           signal: controller.signal,
         });
-        if (!response.ok) return;
+        if (controller.signal.aborted) return;
 
-        const data = await readJson(response);
-        const myClubs: Club[] = data?.clubs ?? [];
-        setJoinedClubs({ userId, ids: new Set(myClubs.map((club) => club._id)) });
-      } catch (err: unknown) {
-        if (!(err instanceof Error && err.name === 'AbortError')) {
-          setJoinedClubs({ userId, ids: new Set() });
+        if (response.status === 401) {
+          window.dispatchEvent(new Event('auth:unauthorized'));
+          return;
         }
+
+        if (response.ok) {
+          const data = await readJson(response);
+          const myClubs: Club[] = data?.clubs ?? [];
+          fetchedIds = myClubs.map((club) => club._id);
+        }
+      } catch {
+        // Keep any memberships already known when the lookup fails.
       }
+
+      if (controller.signal.aborted) return;
+
+      setJoinedClubs((prev) => {
+        const knownIds = prev?.userId === userId ? prev.ids : [];
+        return { userId, ids: new Set([...knownIds, ...fetchedIds]) };
+      });
     }
 
-    fetchMyClubs();
+    fetchMyClubs(userId);
 
     return () => {
       controller.abort();
     };
-  }, [authLoading, user]);
+  }, [authLoading, userId]);
 
   useEffect(() => {
     return () => clearTimeout(successTimer.current);
@@ -135,11 +148,9 @@ export default function ClubDiscovery() {
   }
 
   function markJoined(clubId: string) {
-    if (!user) return;
     setJoinedClubs((prev) => {
-      const nextIds = new Set(prev?.userId === user.id ? prev.ids : undefined);
-      nextIds.add(clubId);
-      return { userId: user.id, ids: nextIds };
+      if (!prev || prev.userId !== userId) return prev;
+      return { userId, ids: new Set([...prev.ids, clubId]) };
     });
   }
 
@@ -214,8 +225,10 @@ export default function ClubDiscovery() {
 
   
   const hasActiveFilters = Boolean(query.trim() || categories.length > 0);
-  const showControls = !loading && hasAnyClubs;
-  const showEmpty = !loading && !loadError && !hasAnyClubs;
+  const membershipIds = joinedClubs && joinedClubs.userId === userId ? joinedClubs.ids : undefined;
+  const resultsLoading = loading || authLoading || (Boolean(userId) && !membershipIds);
+  const showControls = !resultsLoading && hasAnyClubs;
+  const showEmpty = !resultsLoading && !loadError && !hasAnyClubs;
   const showNoMatches = showControls && !loadError && visibleClubs.length === 0 && hasActiveFilters;
 
   const resultsAnnouncement = showControls && !loadError
@@ -320,7 +333,7 @@ export default function ClubDiscovery() {
           </>
         )}
 
-        {loading && (
+        {resultsLoading && (
           <div className="text-center py-5" style={{ color: '#3046C3' }}>
             <h4> Loading clubs... </h4>
           </div>
@@ -341,10 +354,10 @@ export default function ClubDiscovery() {
           </div>
         )}
 
-        {!loadError && visibleClubs.length > 0 && (
+        {!resultsLoading && !loadError && visibleClubs.length > 0 && (
           <div className="row g-4">
             {visibleClubs.map((club) => {
-              const isJoined = Boolean(user && joinedClubs?.userId === user.id && joinedClubs.ids.has(club._id));
+              const isJoined = membershipIds?.has(club._id);
               return (
                 <div key={club._id} className="col-12 col-md-6 col-lg-4">
                   <ClubCard
