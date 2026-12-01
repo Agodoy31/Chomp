@@ -6,6 +6,7 @@ import Sidebar from '../components/Messaging/Sidebar';
 import MessageArea from '../components/Messaging/MessageArea';
 import ConversationDetailsModal from '../components/Messaging/ConversationDetailsModal';
 import NewChatModal from '../components/Messaging/NewChatModal';
+import UserProfileModal from '../components/modals/UserProfileModal';
 import type {
   ConversationDetails,
   ConversationFeedItem,
@@ -61,6 +62,7 @@ export default function MessagingPage() {
   const [isMobileChatOpen, setIsMobileChatOpen] = useState<boolean>(false);
   const [isModalDisplayed, setIsModalDisplayed] = useState<boolean>(false);
   const [isNewChatModalOpen, setIsNewChatModalOpen] = useState<boolean>(false);
+  const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
   const activeConversationIdRef = useRef<string | null>(activeConversationId);
   const mutationSeqRef = useRef(0);
   const feedInFlightCountRef = useRef(0);
@@ -72,6 +74,12 @@ export default function MessagingPage() {
     Array<{ seq: number; apply: DetailsUpdater }>
   >([]);
   const userId = user?.id;
+
+  const handleOpenUserProfile = (targetUserId: string) => {
+    setIsModalDisplayed(false);
+    setSelectedUserId(targetUserId);
+  };
+
 
   const applyLiveFeedUpdate = useCallback((updater: FeedUpdater) => {
     if (feedInFlightCountRef.current > 0) {
@@ -473,7 +481,14 @@ export default function MessagingPage() {
         onHide={() => setIsModalDisplayed(false)}
         conversation={displayedDetails}
         onTitleUpdated={handleTitleUpdated}
-      />
+        onSelectUser={handleOpenUserProfile}
+        />
+        <UserProfileModal
+          show={selectedUserId !== null}
+          onHide={() => setSelectedUserId(null)}
+          userId={selectedUserId ?? undefined}
+        />
+      
       <NewChatModal
         show={isNewChatModalOpen}
         onHide={() => setIsNewChatModalOpen(false)}
