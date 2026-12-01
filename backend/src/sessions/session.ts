@@ -27,6 +27,7 @@ export const sessionMiddleware = session({
   resave: false,
   saveUninitialized: false,
   rolling: true,
+  proxy: true,
   cookie: {
     path: '/',
     httpOnly: true,
